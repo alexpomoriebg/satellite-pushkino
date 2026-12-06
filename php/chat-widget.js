@@ -27,7 +27,7 @@
 .sc-hd .sc-t{font-weight:700;font-size:15px;line-height:1.1}.sc-hd .sc-s{font-size:12px;opacity:.85;margin-top:2px}\
 .sc-x{margin-left:auto;background:none;border:none;color:#fff;cursor:pointer;font-size:22px;line-height:1;opacity:.85;padding:2px 6px}.sc-x:hover{opacity:1}\
 .sc-body{flex:1;overflow-y:auto;padding:14px;background:#f6f8fa;display:flex;flex-direction:column;gap:10px}\
-.sc-m{max-width:82%;padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}\
+.sc-m{max-width:82%;padding:9px 12px;border-radius:14px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word}.sc-m a{color:inherit;text-decoration:underline;overflow-wrap:anywhere}\
 .sc-bot{align-self:flex-start;background:#fff;color:#1a2530;border:1px solid #e6ebef;border-bottom-left-radius:4px}\
 .sc-me{align-self:flex-end;background:var(--sc-a);color:#fff;border-bottom-right-radius:4px}\
 .sc-typ{align-self:flex-start;background:#fff;border:1px solid #e6ebef;border-radius:14px;padding:11px 14px;display:flex;gap:4px}\
@@ -63,7 +63,9 @@
       greeted = false, busy = false;
 
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function add(role, text) { var d = document.createElement('div'); d.className = 'sc-m ' + (role === 'me' ? 'sc-me' : 'sc-bot'); d.textContent = text; body.appendChild(d); body.scrollTop = body.scrollHeight; return d; }
+  // ссылки и почта в ответе — живые (узлы DOM, без innerHTML); ответ бота показываем с начала, а не с конца
+  function fill(el, text) { var re = /(https?:\/\/[^\s<>"«»]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, t = String(text), i = 0, m; while ((m = re.exec(t))) { var u = m[0].replace(/[.,;:!?)»]+$/, ''), a = document.createElement('a'); if (m.index > i) el.appendChild(document.createTextNode(t.slice(i, m.index))); if (u.indexOf('://') < 0) a.href = 'mailto:' + u; else { a.href = u; a.target = '_blank'; a.rel = 'noopener'; } a.textContent = u; el.appendChild(a); i = m.index + u.length; re.lastIndex = i; } if (i < t.length) el.appendChild(document.createTextNode(t.slice(i))); }
+  function add(role, text) { var d = document.createElement('div'); d.className = 'sc-m ' + (role === 'me' ? 'sc-me' : 'sc-bot'); fill(d, text); body.appendChild(d); if (role === 'me') body.scrollTop = body.scrollHeight; else body.scrollTop += d.getBoundingClientRect().top - body.getBoundingClientRect().top - 8; return d; }
   function typing(on) { var t = body.querySelector('.sc-typ'); if (on && !t) { t = document.createElement('div'); t.className = 'sc-typ'; t.innerHTML = '<i></i><i></i><i></i>'; body.appendChild(t); body.scrollTop = body.scrollHeight; } if (!on && t) t.remove(); }
 
   function open() { root.classList.add('sc-open'); badge.style.display = 'none'; if (!greeted) { greeted = true; add('bot', C.greeting); } setTimeout(function () { ta.focus(); }, 50); }

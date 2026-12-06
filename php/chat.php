@@ -32,6 +32,13 @@ $sid = (is_array($in) && isset($in['sid']) && is_string($in['sid'])) ? substr(pr
 if ($msg === '') { http_response_code(400); echo '{"error":"empty"}'; exit; }
 if ($SECRET === '') { http_response_code(500); echo json_encode(array('reply' => 'Чат временно недоступен. Напишите на info@steklotrade.com.'), JSON_UNESCAPED_UNICODE); exit; }
 
+// ZAPAS-PLAN-B: помощник не отвечал последние 90 с — не ждём его, отвечает запасной бот.
+$downFile = dirname(__FILE__) . '/.chatrl/down';
+if (is_file($downFile) && (int)@filemtime($downFile) > time() - 90) {
+    echo json_encode(array('reply' => faq_reply($msg)), JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 $payload = json_encode(array('secret' => $SECRET, 'brand' => BRAND, 'sid' => $sid, 'message' => $msg), JSON_UNESCAPED_UNICODE);
 $ch = curl_init(BOT_URL);
 curl_setopt_array($ch, array(
@@ -48,6 +55,7 @@ $resp = curl_exec($ch);
 $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
 curl_close($ch);
 if ($resp === false || $code !== 200) {
+    @touch($downFile); // предохранитель: следующие 90 с отвечает запасной бот
     // Бот на VPS недоступен → план Б: аварийный FAQ по ключевым словам (без внешних API).
     // FAQ отвечает кратко из проверенных фактов и уводит на заявку; точных цен не называет.
     echo json_encode(array('reply' => faq_reply($msg)), JSON_UNESCAPED_UNICODE);
@@ -56,43 +64,10 @@ if ($resp === false || $code !== 200) {
 echo $resp; // {"reply":"..."} — как есть от бота
 
 /**
- * Аварийный FAQ-ответ (план Б). Читает faq.json рядом с этим файлом, матчит сообщение
- * клиента по словам-триггерам, возвращает лучший ответ. Ничего не нашли → мягкий увод.
- * PHP 5.6-safe: без str_contains/match/стрелочных функций.
+ * Запасной бот (план Б): движок chat-zapas.php + база faq.json рядом с этим файлом.
+ * Собираются tools/plan-b/build.mjs st — руками не править. PHP 5.6, без внешних API.
  */
 function faq_reply($msg) {
-    $fallback = 'Извините, консультант сейчас недоступен. Напишите, что вам нужно (вид стекла, размеры), на info@steklotrade.com или позвоните +7 (495) 585-47-20 — ответим быстро.';
-    $raw = @file_get_contents(dirname(__FILE__) . '/faq.json');
-    if ($raw === false) { return $fallback; }
-    $faq = json_decode($raw, true);
-    if (!is_array($faq) || empty($faq['items'])) { return $fallback; }
-
-    // Нормализация: нижний регистр (кириллица через mb), ё→е, всё кроме букв/цифр → пробел.
-    $norm = function ($s) {
-        $s = function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
-        $s = str_replace(array('ё'), array('е'), $s);
-        $s = preg_replace('/[^a-zа-я0-9 ]/u', ' ', $s);
-        return ' ' . preg_replace('/\s+/u', ' ', trim($s)) . ' ';
-    };
-    $text = $norm($msg);
-
-    $minScore = isset($faq['min_score']) ? (int)$faq['min_score'] : 1;
-    $best = null; $bestScore = 0;
-    foreach ($faq['items'] as $item) {
-        if (empty($item['keys']) || empty($item['reply'])) { continue; }
-        $score = 0;
-        foreach ($item['keys'] as $k) {
-            $kk = trim($norm($k));
-            if ($kk === '') { continue; }
-            $len = function_exists('mb_strlen') ? mb_strlen($kk, 'UTF-8') : strlen($kk);
-            $hit = (strpos($kk, ' ') !== false || $len >= 5)
-                // Фраза или длинный ключ — по началу слова: ловит падежи (безнал→безналу, доставка→доставку).
-                ? (strpos($text, ' ' . $kk) !== false)
-                // Короткий ключ — только целым словом, иначе 'нал' поймал бы 'наличие'.
-                : (strpos($text, ' ' . $kk . ' ') !== false);
-            if ($hit) { $score++; }
-        }
-        if ($score > $bestScore) { $bestScore = $score; $best = $item['reply']; }
-    }
-    return ($best !== null && $bestScore >= $minScore) ? $best : $fallback;
+    require_once dirname(__FILE__) . '/chat-zapas.php';
+    return stz_answer($msg, dirname(__FILE__) . '/faq.json');
 }
