@@ -42,6 +42,22 @@ jobs:
             --ignore=*/vendor/* \
             -s ./php/_inc/ ./php/index.php
 
+  promote:
+    # Ветка prod = последний коммит main с зелёным checks. Её сам забирает Timeweb (~/bin/sat-pull.sh,
+    # крон Панели) по deploy key только на чтение: раннеры GitHub и VPS до хостинга не достают. 07.12.2026.
+    # Только fast-forward: опоздавший прогон старого коммита prod назад не откатит.
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: promote-prod
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: prod ← проверенный коммит
+        run: git push origin "$GITHUB_SHA:refs/heads/prod"
+
 # Деплой на Timeweb делает VPS (/opt/sat-deploy, исходник Cowork/tools/sat-deploy):
 # раннеры GitHub ловят бан FTP (ETIMEDOUT). VPS выгружает коммит с зелёным job «checks»
 # и ставит статус коммита «vps-deploy». 21.09.2026.
